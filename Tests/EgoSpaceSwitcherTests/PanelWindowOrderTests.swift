@@ -4,6 +4,22 @@ import XCTest
 @testable import EgoSpaceSwitcher
 
 final class PanelWindowOrderTests: XCTestCase {
+    @MainActor
+    func testOnlyFocusedForegroundBrowserPanelFloatsAndDemotesOnDeactivate() {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        PanelController.updatePanelLevel(panel, browserIsFrontmost: true, isFocusedWindow: true)
+        XCTAssertEqual(panel.level, .floating)
+        XCTAssertTrue(panel.isFloatingPanel)
+        PanelController.updatePanelLevel(panel, browserIsFrontmost: true, isFocusedWindow: false)
+        XCTAssertEqual(panel.level, .normal)
+        XCTAssertFalse(panel.isFloatingPanel)
+        PanelController.updatePanelLevel(panel, browserIsFrontmost: true, isFocusedWindow: true)
+        PanelController.updatePanelLevel(panel, browserIsFrontmost: false, isFocusedWindow: true)
+        XCTAssertEqual(panel.level, .normal)
+        XCTAssertFalse(panel.isFloatingPanel)
+    }
+
     private let bounds = CGRect(x: 169, y: 34, width: 1541, height: 1019)
 
     private func window(_ number: Int, title: String = "Space 1", onscreen: Bool = true,

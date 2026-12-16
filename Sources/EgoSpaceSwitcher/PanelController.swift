@@ -202,6 +202,8 @@ final class PanelController {
         reconcile(windows: targets)
         for attachment in attachments {
             let panel = attachment.panel
+            Self.updatePanelLevel(panel, browserIsFrontmost: browserIsFrontmost,
+                                  isFocusedWindow: windows.first.map { CFEqual($0, attachment.window) } ?? false)
             panel.collectionBehavior = model.pinned
                 ? [.fullScreenAuxiliary, .canJoinAllSpaces]
                 : [.fullScreenAuxiliary, .moveToActiveSpace]
@@ -272,6 +274,10 @@ final class PanelController {
             panel.orderOut(nil)
             return
         }
+        if panel.level == .floating {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+            return
+        }
         let normalWindows = entries.filter {
             ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
         }.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
@@ -281,6 +287,13 @@ final class PanelController {
         if !panel.isVisible || !alreadyAbove {
             panel.order(.above, relativeTo: number)
         }
+    }
+
+    static func updatePanelLevel(_ panel: NSPanel, browserIsFrontmost: Bool, isFocusedWindow: Bool) {
+        let floating = browserIsFrontmost && isFocusedWindow
+        panel.isFloatingPanel = floating
+        let level: NSWindow.Level = floating ? .floating : .normal
+        if panel.level != level { panel.level = level }
     }
 
     static func targetWindowNumber(in entries: [[String: Any]], pid: pid_t,
