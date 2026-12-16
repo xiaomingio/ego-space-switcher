@@ -90,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         fontMenuItems.removeAll()
         displayMenuItems.removeAll()
         let menu = NSMenu()
-        let title = NSMenuItem(title: "Ego Space Switcher", action: nil, keyEquivalent: "")
+        let title = NSMenuItem(title: Self.applicationTitle, action: nil, keyEquivalent: "")
         title.isEnabled = false
         menu.addItem(title)
         menu.addItem(.separator())
@@ -179,6 +179,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(withTitle: L10n.text("退出 Ego Space Switcher"), action: #selector(quit), keyEquivalent: "q").target = self
         item?.menu = menu
         controller?.applicationMenu = menu
+    }
+
+    private static var applicationTitle: String {
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Ego Space Switcher"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        let versionText: String
+        if let version, let build, !build.isEmpty {
+            versionText = "v\(version) (\(build))"
+        } else if let version {
+            versionText = "v\(version)"
+        } else {
+            return name
+        }
+        return "\(name) · \(versionText)"
     }
 
     @objc private func selectLanguage(_ sender: NSMenuItem) {
