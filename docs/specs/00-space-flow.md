@@ -2,7 +2,7 @@
 
 本文按当前实现说明完整链路。列表身份来自 Ego SDK，切换动作和界面线索来自 macOS 辅助功能，Helper 高亮保留最近一次点击目标或后台唯一识别结果。
 
-## 总览：三条独立路径
+## 三条独立路径
 
 ```mermaid
 flowchart TD
@@ -36,14 +36,14 @@ flowchart TD
     Spaces --> JSON
     JSON --> Decode["解码为 NativeSnapshot"]
     Decode --> Group["按 Space.profileId 关联 Profile.id；保留 Profile 内 Space 顺序"]
-    Group --> Normalize["Space ID 转字符串；空名称显示 Space"]
+    Group --> Normalize["Space ID 转字符串；空名称显示 Space 加 ID"]
     Normalize --> Avatar["按 Profile ID 补充本机头像"]
     Avatar --> Snapshot["返回 BrowserSnapshot；activeSpaceID 初始为空"]
 ```
 
-Profile 和 Space 并行读取，归组时使用 ID。个人资料菜单用于识别当前界面，列表来源仍为 SDK。头像来源见[列表读取规则](../specs/profile-space-data.md)。
+Profile 和 Space 并行读取，归组时使用 ID。个人资料菜单用于识别当前界面，列表来源仍为 SDK。头像来源见[列表读取规则](10-profile-space-data.md)。
 
-快照进入 `SpaceModel.apply` 后，Profile 按本机保存的顺序排列；每个 Profile 内 Space 的 SDK 顺序保持不变，供同名卡片的 Index 映射使用。读取失败保留已有列表，仅首次无数据时显示错误；CLI 在浏览器退出或达到八秒超时时终止。
+快照进入 `SpaceModel.apply` 后，Profile 按本机保存的顺序排列；每个 Profile 内 Space 的 SDK 顺序保持不变，供核验后的 Index 回退使用。读取失败保留已有列表，仅首次无数据时显示错误；CLI 在浏览器退出或达到八秒超时时终止。
 
 ## 两秒刷新到底刷什么
 
@@ -73,7 +73,7 @@ flowchart TD
 
 刷新会重新读取列表、尝试识别当前 Space，并更新权限和菜单栏状态。它不会打开概览或切换 Space。正在显示概览、缺少权限、界面线索不唯一时，本轮当前 Space 为未知，高亮保留最近选择；高亮目标从新列表删除时清除。
 
-浮层的位置、尺寸和显示时机由另一条 **150 毫秒窗口跟随**负责，见[窗口跟随规则](../specs/window-following.md)。它与两秒列表刷新分开运行。前台应用激活通知和轮询共同维护[浮层窗口层级](../specs/panel-window-order.md)。
+浮层的位置、尺寸和显示时机由另一条 **150 毫秒窗口跟随**负责，见[窗口跟随规则](21-window-following.md)。它与两秒列表刷新分开运行。前台应用激活通知和轮询共同维护[浮层窗口层级](22-panel-window-order.md)。
 
 ## 点击 Helper 后怎样切换浏览器
 
@@ -89,10 +89,10 @@ flowchart TD
     Overview -->|是| Find["按 Profile、名称、必要时 Index 匹配卡片"]
     Open --> Find
     Find --> Ready{"目标唯一且缩略图按钮可操作？"}
-    Ready -->|未就绪| Retry["每 40 毫秒重试；查找最长 3 秒"]
+    Ready -->|未就绪| Retry["每 35 毫秒重新检查；整体最长 5 秒"]
     Retry --> Find
     Ready -->|是| Press["对缩略图执行 AXPress"]
-    Press --> Exit["等待概览退出；每 40 毫秒检查，最长 2 秒"]
+    Press --> Exit["每 35 毫秒确认概览退出；未生效重新读取卡片并重试，最多 3 次"]
     Exit --> Finish["清除切换中 ID 与 busy；恢复列表操作"]
     AX -->|失败| Fail["保存操作错误；保留点击高亮"]
     Open -->|失败| Fail
@@ -103,7 +103,7 @@ flowchart TD
     Finish --> Reload["尝试 reload：重读列表和识别实际当前状态"]
 ```
 
-概览退出代表操作流程结束，目标身份是否确认交给后台识别。唯一识别可修正高亮；未知、冲突或切换失败时保留点击高亮。切换动作不会通过 SDK 任务上下文接管用户 Space。完整边界见[Space 切换](../specs/space-switching.md)。
+概览退出代表操作流程结束，目标身份是否确认交给后台识别。唯一识别可修正高亮；未知、冲突或切换失败时保留点击高亮。切换动作不会通过 SDK 任务上下文接管用户 Space。完整边界见[Space 切换](13-space-switching.md)。
 
 ## 用户在 Browser 中点击怎样同步
 
@@ -130,7 +130,7 @@ flowchart TD
 
 **第二步才产生目标信息。** 按下时就读取卡片，避免松开后概览已经消失。关闭、已有卡片菜单、概览入口以及拖动不作为已有 Space 选择。鼠标监听只观察事件，不拦截用户操作。
 
-这条路径使用缓存 Profile 名称及 Space 列表匹配，不重新调用 SDK，也不读取个人资料菜单的勾选项。卡片先按 Profile 名称与 Space 名称对应；同 Profile 内同名时，整组数量、名称序列与 SDK 顺序核对通过后按 Index 区分。最终命中 ID 必须唯一；歧义时保留原高亮。
+这条路径使用缓存 Profile 名称及 Space 列表匹配，不重新调用 SDK，也不读取个人资料菜单的勾选项。卡片先按 Profile 名称与 Space 名称对应；同 Profile 内同名时拒绝猜测；名称匹配失败时，按数量和其他卡片顺序核验后才按 Index 回退。最终命中 ID 必须唯一；歧义时保留原高亮。
 
 快捷键目前依靠后续周期刷新识别；尚未接入按键按下、候选高亮和修饰键释放的专门监听。
 
@@ -149,7 +149,7 @@ flowchart TD
     Diff -->|多个| Stop
 ```
 
-下拉入口只记录创建前的列表，实际新增 ID 由 SDK 提供。记录最长保留 30 秒；后续选择已有 Space、Helper 操作或浏览器停止时取消。具体规则见[当前 Space 识别](../specs/current-space.md)。
+下拉入口只记录创建前的列表，实际新增 ID 由 SDK 提供。记录最长保留 30 秒；后续选择已有 Space、Helper 操作或浏览器停止时取消。具体规则见[当前 Space 识别](12-current-space.md)。
 
 ## 后台怎样识别当前 Space
 
@@ -167,7 +167,7 @@ flowchart TD
     Unique -->|是| Resolved["返回 Space ID；刷新时可更新高亮"]
 ```
 
-个人资料菜单只缩小识别候选范围，不触发 Profile 切换，也不替代 SDK Profile 列表。五种线索按图中顺序确定优先级，低优先级线索仍参与冲突检查。标签标题要求当前 Profile 唯一，且选中标签唯一。详细匹配条件以[当前 Space 识别](../specs/current-space.md)为准。
+个人资料菜单只缩小识别候选范围，不触发 Profile 切换，也不替代 SDK Profile 列表。五种线索按图中顺序确定优先级，低优先级线索仍参与冲突检查。标签标题要求当前 Profile 唯一，且选中标签唯一。详细匹配条件以[当前 Space 识别](12-current-space.md)为准。
 
 ## 点击与后台读取如何避免互相覆盖
 

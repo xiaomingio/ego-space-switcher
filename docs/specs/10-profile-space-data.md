@@ -6,7 +6,7 @@ Profile 列表由 Ego 内置 SDK 的 `ego.listProfiles()` 获取。每项具有�
 
 应用以 ID 标识对象，以 Space 的 `profileId` 关联 Profile。重命名只改变显示名称；同名对象仍以不同 ID 保留。Space ID 在应用模型中统一转为字符串。空名称显示为 `Space`，不据此合并对象。
 
-Profile 的头像从本机 Profile 头像文件读取，以 Profile ID 对应；名称与归属关系以 SDK 为准。个人资料菜单的勾选项只参与[当前 Space 识别](current-space.md)，不代替 SDK 的列表来源。
+Profile 的头像从本机 Profile 头像文件读取，以 Profile ID 对应；名称与归属关系以 SDK 为准。个人资料菜单的勾选项只参与[当前 Space 识别](12-current-space.md)，不代替 SDK 的列表来源。
 
 ## 刷新
 
@@ -14,7 +14,7 @@ Ego Space Switcher 仅附着已经运行的 Ego Browser，不负责启动或重�
 
 读取和切换期间避免重复刷新互相覆盖。Profile 顺序以用户保存的顺序展示，新 Profile 追加到末尾；空闲 Profile 保留在独立分组中。
 
-切换和关闭采用乐观更新：先高亮切换目标或移除关闭项，操作完成后由真实读取校准。旧读取不能覆盖操作中的展示；关闭后读取仍存在的 Space 重新显示。具体规则见[切换](space-switching.md)与[关闭](space-closing.md)。
+切换和关闭采用乐观更新：先高亮切换目标或移除关闭项，操作完成后由真实读取校准。旧读取不能覆盖操作中的展示；关闭后读取仍存在的 Space 重新显示。具体规则见[切换](13-space-switching.md)与[关闭](14-space-closing.md)。
 
 Ego 内嵌 Node 的标准输出与标准错误一起收集。刷新成功时更新列表，失败时保留已有列表、高亮和提示。仅首次没有数据时显示读取错误和重试入口。只有实际切换 Space 期间才置灰列表。新建和关闭仍串行执行，辅助功能权限在操作前检查。读取列表失败与当前 Space 无法识别是两个独立结果。
 
