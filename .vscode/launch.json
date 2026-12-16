@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:ego-space-switcher}",
+      "name": "Debug EgoSpaceSwitcher",
+      "target": "EgoSpaceSwitcher",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug EgoSpaceSwitcher"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:ego-space-switcher}",
+      "name": "Release EgoSpaceSwitcher",
+      "target": "EgoSpaceSwitcher",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release EgoSpaceSwitcher"
+    }
+  ]
+}
