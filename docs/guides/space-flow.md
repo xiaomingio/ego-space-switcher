@@ -43,7 +43,7 @@ flowchart TD
 
 Profile 和 Space 并行读取，归组时使用 ID。个人资料菜单用于识别当前界面，列表来源仍为 SDK。头像来源见[列表读取规则](../specs/profile-space-data.md)。
 
-快照进入 `SpaceModel.apply` 后，Profile 按本机保存的顺序排列；每个 Profile 内 Space 的 SDK 顺序保持不变，供同名卡片的 Index 映射使用。读取失败保留已有列表并显示错误；CLI 在浏览器退出或达到八秒超时时终止。
+快照进入 `SpaceModel.apply` 后，Profile 按本机保存的顺序排列；每个 Profile 内 Space 的 SDK 顺序保持不变，供同名卡片的 Index 映射使用。读取失败保留已有列表，仅首次无数据时显示错误；CLI 在浏览器退出或达到八秒超时时终止。
 
 ## 两秒刷新到底刷什么
 
@@ -53,7 +53,7 @@ flowchart TD
     Reload --> Busy{"正在读取或执行切换、新建、关闭？"}
     Busy -->|是| Wait["本轮结束；等待 2 秒"]
     Busy -->|否| Running{"Ego 正在运行？"}
-    Running -->|否| Offline["禁用操作、更新菜单栏状态、隐藏浮层"]
+    Running -->|否| Offline["更新菜单栏状态、隐藏浮层"]
     Offline --> Wait
     Running -->|是| Revision["记录 selectionRevision；标记正在读取"]
     Revision --> Read["重读完整 Profile / Space 列表及头像"]
@@ -64,7 +64,7 @@ flowchart TD
     Apply --> Status["更新辅助功能权限、错误、Space 数量与菜单栏提示"]
     Status --> Wait
     Discard --> Wait
-    Read -->|失败| Error["状态仍有效时显示读取错误；保留列表"]
+    Read -->|失败| Error["保留现状，仅首次无数据时显示读取错误"]
     Error --> Wait
     Wait --> Reload
 ```

@@ -208,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await reload() }
     }
 
-    private func reload() async {
+    private func reload(clearActionError: Bool = false) async {
         guard !reading, !model.busy else { return }
         guard BrowserClient.isBrowserRunning else {
             browserStopped()
@@ -223,38 +223,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard !model.busy, selectionRevision == model.selectionRevision else { return }
             next.activeSpaceID = accessibility.activeSpaceID(snapshot: next)
             model.apply(next)
+            if clearActionError { actionError = nil }
             model.error = actionError
-            model.canInteract = AXIsProcessTrusted()
-            if !model.canInteract {
+            let trusted = AXIsProcessTrusted()
+            if !trusted {
                 model.error = L10n.text("请在系统设置的“辅助功能”中允许 Ego Space Switcher。")
             }
             item?.button?.title = " \(next.profiles.reduce(0) { $0 + $1.spaces.count })"
-            item?.button?.toolTip = L10n.text("Ego Space Switcher · \(next.profiles.count) 个 Profile") + (model.canInteract ? "" : L10n.text(" · 需要辅助功能权限"))
+            item?.button?.toolTip = L10n.text("Ego Space Switcher · \(next.profiles.count) 个 Profile") + (trusted ? "" : L10n.text(" · 需要辅助功能权限"))
         } catch {
             guard BrowserClient.isBrowserRunning else { browserStopped(); return }
             guard !model.busy, selectionRevision == model.selectionRevision else { return }
             refreshLogger.warning("Space 刷新失败，保留现状: \(error.localizedDescription, privacy: .public)")
             // 已有列表的后台刷新失败时，保留全部界面与交互状态。
-            guard model.snapshot == nil else { return }
-            model.error = error.localizedDescription
-            model.canInteract = false
-            item?.button?.title = " !"
+            model.recordReadFailure(error.localizedDescription)
+            if model.snapshot == nil { item?.button?.title = " !" }
         }
     }
 
     private func browserStopped() {
         model.cancelNativeCreation()
-        model.canInteract = false
-        model.switchingSpaceID = nil
-        model.error = nil
-        actionError = nil
         item?.button?.title = " —"
         item?.button?.toolTip = L10n.text("Ego Space Switcher · Ego Browser 未运行")
         controller?.followBrowser()
     }
 
+    private func canStartAction() -> Bool {
+        guard !model.busy, BrowserClient.isBrowserRunning else { return false }
+        guard AXIsProcessTrusted() else {
+            model.error = L10n.text("请在系统设置的“辅助功能”中允许 Ego Space Switcher。")
+            return false
+        }
+        return true
+    }
+
     private func switchSpace(_ space: BrowserSpace) {
-        guard !model.busy, let snapshot = model.snapshot else { return }
+        guard canStartAction(), let snapshot = model.snapshot else { return }
         model.cancelNativeCreation()
         model.busy = true
         model.switchingSpaceID = space.id
@@ -277,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func createSpace(_ profile: BrowserProfile) {
-        guard !model.busy else { return }
+        guard canStartAction() else { return }
         model.cancelNativeCreation()
         model.busy = true
         Task {
@@ -313,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func closeProfileSpaces(_ profile: BrowserProfile) {
-        guard !model.busy, let snapshot = model.snapshot,
+        guard canStartAction(), let snapshot = model.snapshot,
               let current = snapshot.profiles.first(where: { $0.id == profile.id }),
               !current.spaces.isEmpty else { return }
         let createsBlankSpace = snapshot.wouldBeEmpty(afterClosing: Set(current.spaces.map(\.id)))
@@ -324,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func closeAllSpaces() {
-        guard !model.busy, let snapshot = model.snapshot else { return }
+        guard canStartAction(), let snapshot = model.snapshot else { return }
         let spaces = snapshot.profiles.flatMap(\.spaces)
         guard !spaces.isEmpty,
               confirmClosing(title: L10n.text("关闭所有 Space？"),
@@ -354,7 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func closeSpaces(_ spaces: [BrowserSpace]) {
-        guard !model.busy, let before = model.snapshot, !spaces.isEmpty else { return }
+        guard canStartAction(), let before = model.snapshot, !spaces.isEmpty else { return }
         let ids = Set(spaces.map(\.id))
         let createsBlankSpace = before.wouldBeEmpty(afterClosing: ids)
         // 当前选择独立于关闭目标；关闭后台 Profile 时也不能把它当作当前 Profile。
@@ -412,6 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     } catch {
                         throw BrowserError.unavailable(L10n.text("进入保留的 Space 失败，未执行关闭。请手动切换后重试。"))
                     }
+                    model.switchingSpaceID = nil
                     closingLogger.info("关闭前切换流程已完成，开始关闭后台项")
                 }
                 closingLogger.info("发送 CLI 关闭请求 count=\(ids.count)")
@@ -472,7 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    @objc private func refresh() { actionError = nil; Task { await reload() } }
+    @objc private func refresh() { Task { await reload(clearActionError: true) } }
     @objc private func toggleReserveSpace() {
         model.reserveSpace.toggle()
     }

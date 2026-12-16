@@ -150,7 +150,13 @@ final class SpaceModel: ObservableObject {
     private(set) var selectionRevision: UInt64 = 0
     // 展示位置保留最近一次点击或唯一识别结果，与本轮实际识别结果分开。
     @Published private(set) var highlightedSpaceID: String?
-    @Published var canInteract = false
+    // 新建和关闭仍需串行执行，只有原生切换期间才置灰列表。
+    var isSwitching: Bool { switchingSpaceID != nil }
+
+    func recordReadFailure(_ message: String) {
+        guard snapshot == nil else { return }
+        error = message
+    }
     private var nativeCreation: (existingIDs: Set<String>, deadline: Date)?
 
     func expectNativeCreation(existingIDs: Set<String>) {
@@ -421,7 +427,7 @@ struct SpaceList: View {
                         .popover(isPresented: $showErrorDetails, arrowEdge: .trailing) {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(error).fixedSize(horizontal: false, vertical: true)
-                                Button(L10n.text("重试"), action: model.refresh).disabled(model.busy)
+                                Button(L10n.text("重试"), action: model.refresh).disabled(model.isSwitching)
                             }
                             .padding(12)
                             .frame(width: 260)
@@ -429,7 +435,7 @@ struct SpaceList: View {
                         if !model.isCompact {
                             Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
                                 .buttonStyle(.borderless)
-                                .help(L10n.text("重试")).accessibilityLabel(L10n.text("重试")).disabled(model.busy)
+                                .help(L10n.text("重试")).accessibilityLabel(L10n.text("重试")).disabled(model.isSwitching)
                         }
                     }
                     .font(.system(size: 11 * fontScale.scale))
@@ -446,6 +452,8 @@ struct SpaceList: View {
             if newValue == nil { errorHeight = 0; showErrorDetails = false }
             updateMeasuredHeight()
         }
+        // 非激活浮窗在浏览器退到后台时也维持相同的控件外观。
+        .environment(\.controlActiveState, .active)
         .id(model.language)
         .frame(width: model.panelWidth)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -500,7 +508,7 @@ struct SpaceList: View {
                 compact: isCompact,
                 fontScale: fontScale,
                 collapsed: collapsed,
-                canInteract: model.canInteract && !model.busy,
+                canInteract: !model.isSwitching,
                 isFirst: model.snapshot?.profiles.first?.id == profile.id,
                 isLast: model.snapshot?.profiles.last?.id == profile.id,
                 dragPayload: model.dragPayload(for: profile.id),
@@ -530,7 +538,7 @@ struct SpaceList: View {
                         compact: isCompact,
                         fontScale: fontScale,
                         active: space.id == activeID,
-                        disabled: model.busy || !model.canInteract,
+                        disabled: model.isSwitching,
                         onActivate: { model.activate(space) },
                         onClose: { model.close(space) }
                     )
@@ -593,7 +601,7 @@ struct SpaceList: View {
                         profile: profile,
                         compact: compact,
                         fontScale: fontScale,
-                        canInteract: model.canInteract && !model.busy,
+                        canInteract: !model.isSwitching,
                         onCreate: { model.create(profile) }
                     )
                 }

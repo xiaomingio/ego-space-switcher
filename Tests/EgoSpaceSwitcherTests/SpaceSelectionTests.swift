@@ -4,6 +4,33 @@ import XCTest
 
 final class SpaceSelectionTests: XCTestCase {
     @MainActor
+    func testRefreshPreservesInteractionAndOnlySwitchingDimsRows() {
+        let model = SpaceModel()
+        model.recordReadFailure("initial")
+        XCTAssertEqual(model.error, "initial")
+        let snapshot = BrowserSnapshot(profiles: [BrowserProfile(id: "p", name: "Profile", spaces: [
+            BrowserSpace(id: "1", name: "One"), BrowserSpace(id: "2", name: "Two")
+        ])], activeSpaceID: "1")
+        model.apply(snapshot)
+        model.error = "previous"
+        model.recordReadFailure("offline")
+        XCTAssertEqual(model.snapshot, snapshot)
+        XCTAssertEqual(model.highlightedSpaceID, "1")
+        XCTAssertEqual(model.error, "previous")
+        XCTAssertFalse(model.isSwitching)
+        model.busy = true
+        XCTAssertFalse(model.isSwitching)
+        model.switchingSpaceID = "2"
+        XCTAssertTrue(model.isSwitching)
+        model.switchingSpaceID = nil
+        XCTAssertFalse(model.isSwitching)
+        model.busy = false
+        model.apply(snapshot)
+        XCTAssertEqual(model.highlightedSpaceID, "1")
+        XCTAssertFalse(model.isSwitching)
+    }
+
+    @MainActor
     func testCreationSelectsNewIDAfterProfileMenuWaitEvenWithOldEvidence() {
         let model = SpaceModel()
         let before = BrowserSnapshot(profiles: [BrowserProfile(id: "p", name: "Profile", spaces: [
