@@ -76,12 +76,12 @@ EGO_SPACE_SWITCHER_ARCH=x86_64 ./scripts/package-dmg.sh
 
 详细规格与设计说明保存在 `docs/` 目录：
 
-- [文档入口](docs/README.md)
-- [当前空间识别规范](docs/specs/12-current-space.md)
-- [空间切换规范](docs/specs/13-space-switching.md)
-- [窗口跟随规范](docs/specs/21-window-following.md)
-- [面板窗口层级规范](docs/specs/22-panel-window-order.md)
-- [应用菜单规范](docs/specs/30-app-menu.md)
+- [文档索引](docs/README.md)
+- [产品总览](docs/specs/00-overview.md)
+- [列表与同步](docs/specs/10-list-and-sync.md)
+- [Space 操作](docs/specs/20-space-actions.md)
+- [浮层窗口](docs/specs/30-panel-windows.md)
+- [外观与设置](docs/specs/40-appearance-and-settings.md)
 
 ## 开源协议
 

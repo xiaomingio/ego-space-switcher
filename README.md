@@ -77,11 +77,11 @@ EGO_SPACE_SWITCHER_ARCH=x86_64 ./scripts/package-dmg.sh
 Detailed specifications and design docs (in Chinese) are located in `docs/`:
 
 - [Documentation Index](docs/README.md)
-- [Current Space Identification](docs/specs/12-current-space.md)
-- [Space Switching Specification](docs/specs/13-space-switching.md)
-- [Window Following Specification](docs/specs/21-window-following.md)
-- [Panel Window Ordering & Layering](docs/specs/22-panel-window-order.md)
-- [App Menu Specification](docs/specs/30-app-menu.md)
+- [Product Overview](docs/specs/00-overview.md)
+- [Lists and Synchronization](docs/specs/10-list-and-sync.md)
+- [Space Operations](docs/specs/20-space-actions.md)
+- [Panel Windows](docs/specs/30-panel-windows.md)
+- [Appearance and Settings](docs/specs/40-appearance-and-settings.md)
 
 ## License
 
