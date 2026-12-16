@@ -196,11 +196,15 @@ final class BrowserAccessibility {
                 throw BrowserError.unavailable("无法打开空间概览。")
             }
         }
-        let deadline = Date().addingTimeInterval(3)
+        // 新版 Ego 的概览可能先显示骨架或只显示一页卡片。先快速尝试，
+        // 只有在界面没有响应时才继续等待或翻页，避免每次切换都固定等待很久。
+        let deadline = Date().addingTimeInterval(5)
         var matches: [AXUIElement] = []
         var lastCount: Int?
-        var readyThumbnail: AXUIElement?
-        repeat {
+        var attemptedPages = Set<String>()
+        var pressAttempts = 0
+        var lastPageSignature: String?
+        while Date() < deadline {
             matches = cards(space: space, profile: profile, in: app)
             if lastCount != matches.count {
                 lastCount = matches.count
@@ -213,34 +217,61 @@ final class BrowserAccessibility {
                    attribute($0, kAXEnabledAttribute) as? Bool != false &&
                    actionNames($0).contains(kAXPressAction)
                }) {
-                readyThumbnail = thumbnail
-                break
+                switchingLogger.info("目标按钮已可操作，立即执行 AXPress")
+                let pressResult = AXUIElementPerformAction(thumbnail, kAXPressAction as CFString)
+                switchingLogger.info("缩略图 AXPress=\(pressResult.rawValue)，第 \(pressAttempts + 1) 次")
+                pressAttempts += 1
+                if pressResult == .success {
+                    // 成功按下后给 Ego 一个很短的确认窗口。大多数情况下在这里直接结束。
+                    let confirmationDeadline = Date().addingTimeInterval(0.45)
+                    while overviewVisible(in: app), Date() < confirmationDeadline {
+                        try await Task.sleep(for: .milliseconds(35))
+                    }
+                    if !overviewVisible(in: app) {
+                        switchingLogger.info("空间概览已退出，恢复列表操作")
+                        return
+                    }
+                }
+                // AXPress 成功只代表控件接受了事件。概览仍在时重新读取 AX 树并重试，
+                // 最多两次，兼容新版 Ego 偶发丢失第一次点击的情况。
+                if pressAttempts >= 3 {
+                    throw BrowserError.unavailable("Space 切换未完成，请重试。")
+                }
+                try await Task.sleep(for: .milliseconds(80))
+                continue
             }
-            try await Task.sleep(for: .milliseconds(40))
-        } while Date() < deadline
-        guard matches.count == 1 else {
-            throw BrowserError.unavailable(matches.isEmpty
-                ? "空间卡片与列表未能对应，请刷新后重试。"
-                : "无法确认目标卡片的位置，请刷新后重试。")
+
+            // 目标不在当前页时，尝试按新版概览的下一页按钮。每个页面只按一次，
+            // 并要求 AX 树发生变化，避免在同一页上忙等或反复触发。
+            let signature = pageSignature(in: app)
+            if let next = nextPageButton(in: app), let signature {
+                if lastPageSignature != signature {
+                    lastPageSignature = signature
+                    attemptedPages.insert(signature)
+                }
+                if !attemptedPages.contains(signature + ":next") {
+                    attemptedPages.insert(signature + ":next")
+                    let result = AXUIElementPerformAction(next, kAXPressAction as CFString)
+                    switchingLogger.info("空间概览按下一页 AXPress=\(result.rawValue)")
+                    if result == .success {
+                        let changedDeadline = Date().addingTimeInterval(0.7)
+                        repeat {
+                            try await Task.sleep(for: .milliseconds(35))
+                            let changed = pageSignature(in: app)
+                            if changed != signature {
+                                lastPageSignature = changed
+                                break
+                            }
+                        } while Date() < changedDeadline
+                        continue
+                    }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(35))
         }
-        guard let thumbnail = readyThumbnail else {
-            throw BrowserError.unavailable("无法切换到这个 Space，请将 Ego 窗口移到前台后重试。")
-        }
-        switchingLogger.info("目标按钮已可操作，立即执行 AXPress")
-        let pressResult = AXUIElementPerformAction(thumbnail, kAXPressAction as CFString)
-        switchingLogger.info("缩略图 AXPress=\(pressResult.rawValue)")
-        guard pressResult == .success else {
-            throw BrowserError.unavailable("Space 按钮未接受切换操作，请重试。")
-        }
-        // 概览退出即结束阻塞操作，实际身份交给周期同步，不能用身份未知锁住列表。
-        let completionDeadline = Date().addingTimeInterval(2)
-        while overviewVisible(in: app), Date() < completionDeadline {
-            try await Task.sleep(for: .milliseconds(40))
-        }
-        guard !overviewVisible(in: app) else {
-            throw BrowserError.unavailable("Space 切换未完成，请重试。")
-        }
-        switchingLogger.info("空间概览已退出，恢复列表操作；身份未知时保留点击高亮")
+        throw BrowserError.unavailable(matches.isEmpty
+            ? "空间卡片与列表未能对应，请刷新后重试。"
+            : "无法确认目标卡片的位置，请刷新后重试。")
     }
 
     func reserveSidebar(width: CGFloat, window: AXUIElement) throws {
@@ -424,6 +455,37 @@ final class BrowserAccessibility {
                 (attribute($0, "AXDOMClassList") as? [String] ?? []).contains("IslandView") && isVisible($0)
             }
         }
+    }
+
+    private func nextPageButton(in app: NSRunningApplication) -> AXUIElement? {
+        let labels = ["下一页", "下一頁", "next page", "next", "›", "→", "chevron.right"]
+        let classes = ["nextpage", "paginationnext", "islandnext", "pagenext"]
+        return windows(app).flatMap { descendants($0) }.first { element in
+            guard role(element) == kAXButtonRole,
+                  attribute(element, kAXEnabledAttribute) as? Bool != false,
+                  actionNames(element).contains(kAXPressAction) else { return false }
+            let label = text(element).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let classList = (attribute(element, "AXDOMClassList") as? [String] ?? [])
+                .joined(separator: " ").lowercased()
+            return labels.contains(where: { label == $0 || label.contains($0) }) ||
+                classes.contains(where: { classList.contains($0) })
+        }
+    }
+
+    private func pageSignature(in app: NSRunningApplication) -> String? {
+        let visible = windows(app).flatMap { descendants($0) }.filter { element in
+            guard role(element) == kAXStaticTextRole else { return false }
+            let value = text(element)
+            return !value.isEmpty && value != "打开空间（⌥A）" && value.lowercased() != "open spaces"
+        }
+        let buttons = windows(app).flatMap { descendants($0) }.filter { role($0) == kAXButtonRole }
+            .map { element in
+                let label = text(element)
+                let classes = (attribute(element, "AXDOMClassList") as? [String] ?? []).joined(separator: ",")
+                return "\(label)[\(classes)]"
+            }
+        let values = (visible.map(text) + buttons).joined(separator: "|")
+        return values.isEmpty ? "overview" : values
     }
 
     private func menuBarItem(_ root: AXUIElement, titles: [String]) -> AXUIElement? {
