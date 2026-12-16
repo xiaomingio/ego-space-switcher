@@ -23,7 +23,7 @@ struct NativeSnapshot: Decodable {
             BrowserProfile(id: profile.id, name: profile.name, spaces:
                 spaces.filter { $0.profileId == profile.id }.map {
                     BrowserSpace(id: String($0.id),
-                        name: $0.name.isEmpty ? "Space" : $0.name,
+                        name: $0.name.isEmpty ? "Space \($0.id)" : $0.name,
                         ownership: SpaceOwnership(rawOwnership: $0.ownership),
                         recentTabTitles: $0.recentTabTitles ?? [])
                 })

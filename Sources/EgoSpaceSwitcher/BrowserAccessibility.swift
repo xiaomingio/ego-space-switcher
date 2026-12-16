@@ -196,15 +196,14 @@ final class BrowserAccessibility {
                 throw BrowserError.unavailable("无法打开空间概览。")
             }
         }
-        // 新版 Ego 的概览可能先显示骨架或只显示一页卡片。先快速尝试，
-        // 只有在界面没有响应时才继续等待或翻页，避免每次切换都固定等待很久。
+        // 新版 Ego 的概览可能先显示骨架再加载卡片。先快速尝试，
+        // 只有在界面没有响应时才继续等待或重试，避免每次切换都固定等待很久。
         let deadline = Date().addingTimeInterval(5)
         var matches: [AXUIElement] = []
         var lastCount: Int?
-        var attemptedPages = Set<String>()
         var pressAttempts = 0
-        var lastPageSignature: String?
         while Date() < deadline {
+            if pressAttempts > 0, !overviewVisible(in: app) { return }
             matches = cards(space: space, profile: profile, in: app)
             if lastCount != matches.count {
                 lastCount = matches.count
@@ -241,32 +240,6 @@ final class BrowserAccessibility {
                 continue
             }
 
-            // 目标不在当前页时，尝试按新版概览的下一页按钮。每个页面只按一次，
-            // 并要求 AX 树发生变化，避免在同一页上忙等或反复触发。
-            let signature = pageSignature(in: app)
-            if let next = nextPageButton(in: app), let signature {
-                if lastPageSignature != signature {
-                    lastPageSignature = signature
-                    attemptedPages.insert(signature)
-                }
-                if !attemptedPages.contains(signature + ":next") {
-                    attemptedPages.insert(signature + ":next")
-                    let result = AXUIElementPerformAction(next, kAXPressAction as CFString)
-                    switchingLogger.info("空间概览按下一页 AXPress=\(result.rawValue)")
-                    if result == .success {
-                        let changedDeadline = Date().addingTimeInterval(0.7)
-                        repeat {
-                            try await Task.sleep(for: .milliseconds(35))
-                            let changed = pageSignature(in: app)
-                            if changed != signature {
-                                lastPageSignature = changed
-                                break
-                            }
-                        } while Date() < changedDeadline
-                        continue
-                    }
-                }
-            }
             try await Task.sleep(for: .milliseconds(35))
         }
         throw BrowserError.unavailable(matches.isEmpty
@@ -367,34 +340,46 @@ final class BrowserAccessibility {
     }
 
     private func cards(space: BrowserSpace, profile: BrowserProfile, in elements: [AXUIElement]) -> [AXUIElement] {
+        // Profile 标签在 FlexLayoutView 内，缩略图是 IslandView 的直接子节点。
+        // 从实际卡片边界匹配，不能把标签的父布局当作整张卡片。
         let profileCards = elements.filter { element in
-                guard role(element) == kAXGroupRole else { return false }
-                let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
-                return children.contains { role($0) == kAXStaticTextRole && text($0) == profile.name }
-            }.compactMap { labelGroup -> AXUIElement? in
-                guard let parent = attribute(labelGroup, kAXParentAttribute),
-                      CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
-                return unsafeBitCast(parent, to: AXUIElement.self)
+            guard (attribute(element, "AXDOMClassList") as? [String] ?? []).contains("IslandView") else {
+                return false
             }
+            return descendants(element).contains { child in
+                (attribute(child, "AXDOMClassList") as? [String] ?? []).contains("IslandProfileView") &&
+                    descendants(child).contains { role($0) == kAXStaticTextRole && text($0) == profile.name }
+            }
+        }
         let named = profileCards.filter { card in
             descendants(card).contains { role($0) == kAXStaticTextRole && text($0) == space.name }
         }
-        guard named.count > 1 else { return named }
-        // 同名时按 Profile 内顺序映射；必须核对整组数量和名称序列。
-        guard let index = profile.spaces.firstIndex(where: { $0.id == space.id }),
-              profileCards.count == profile.spaces.count else {
-            switchingLogger.info("同名卡片 Index 匹配失败：Profile 卡片数量与列表不一致")
+        if named.count == 1 { return named }
+        guard named.isEmpty else { return [] }
+        let cardNames = profileCards.map { card -> String? in
+            let label = descendants(card).first {
+                (attribute($0, "AXDOMClassList") as? [String] ?? []).contains("EditableLabel")
+            }
+            return label.flatMap { descendants($0).first { role($0) == kAXStaticTextRole } }.map(text)
+        }
+        guard let index = Self.fallbackCardIndex(spaceID: space.id, profile: profile, cardNames: cardNames) else {
             return []
         }
-        for (card, expected) in zip(profileCards, profile.spaces) {
-            let labels = descendants(card).filter { role($0) == kAXStaticTextRole }.map { text($0) }
-            guard labels.contains(expected.name) else {
-                switchingLogger.info("同名卡片 Index 匹配失败：Profile 内名称顺序不一致")
-                return []
-            }
-        }
-        switchingLogger.info("同名卡片按 Profile 内 Index=\(index) 定位 spaceID=\(space.id, privacy: .public)")
+        switchingLogger.info("名称未匹配，已核对 Profile 顺序，按 Index=\(index) 定位")
         return [profileCards[index]]
+    }
+
+    static func fallbackCardIndex(spaceID: String, profile: BrowserProfile, cardNames: [String?]) -> Int? {
+        guard cardNames.count == profile.spaces.count,
+              let index = profile.spaces.firstIndex(where: { $0.id == spaceID }),
+              cardNames.allSatisfy({ $0 != nil }),
+              Set(profile.spaces.map(\.name)).count == profile.spaces.count,
+              Set(cardNames.compactMap { $0 }).count == cardNames.count else { return nil }
+        // 仅允许目标名称不同，其他卡片必须逐项对应，以免页面重排后误点。
+        guard profile.spaces.indices.allSatisfy({ $0 == index || cardNames[$0] == profile.spaces[$0].name }) else {
+            return nil
+        }
+        return index
     }
 
     private func descendants(_ root: AXUIElement) -> [AXUIElement] {
@@ -452,40 +437,10 @@ final class BrowserAccessibility {
     private func overviewVisible(in app: NSRunningApplication) -> Bool {
         windows(app).contains { window in
             descendants(window).contains {
-                (attribute($0, "AXDOMClassList") as? [String] ?? []).contains("IslandView") && isVisible($0)
+                (attribute($0, "AXDOMClassList") as? [String] ?? []).contains("IslandView") &&
+                    frame($0).map { $0.width > 0 && $0.height > 0 } == true
             }
         }
-    }
-
-    private func nextPageButton(in app: NSRunningApplication) -> AXUIElement? {
-        let labels = ["下一页", "下一頁", "next page", "next", "›", "→", "chevron.right"]
-        let classes = ["nextpage", "paginationnext", "islandnext", "pagenext"]
-        return windows(app).flatMap { descendants($0) }.first { element in
-            guard role(element) == kAXButtonRole,
-                  attribute(element, kAXEnabledAttribute) as? Bool != false,
-                  actionNames(element).contains(kAXPressAction) else { return false }
-            let label = text(element).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let classList = (attribute(element, "AXDOMClassList") as? [String] ?? [])
-                .joined(separator: " ").lowercased()
-            return labels.contains(where: { label == $0 || label.contains($0) }) ||
-                classes.contains(where: { classList.contains($0) })
-        }
-    }
-
-    private func pageSignature(in app: NSRunningApplication) -> String? {
-        let visible = windows(app).flatMap { descendants($0) }.filter { element in
-            guard role(element) == kAXStaticTextRole else { return false }
-            let value = text(element)
-            return !value.isEmpty && value != "打开空间（⌥A）" && value.lowercased() != "open spaces"
-        }
-        let buttons = windows(app).flatMap { descendants($0) }.filter { role($0) == kAXButtonRole }
-            .map { element in
-                let label = text(element)
-                let classes = (attribute(element, "AXDOMClassList") as? [String] ?? []).joined(separator: ",")
-                return "\(label)[\(classes)]"
-            }
-        let values = (visible.map(text) + buttons).joined(separator: "|")
-        return values.isEmpty ? "overview" : values
     }
 
     private func menuBarItem(_ root: AXUIElement, titles: [String]) -> AXUIElement? {

@@ -13,6 +13,12 @@ final class BrowserClientTests: XCTestCase {
         XCTAssertEqual(snapshot.profiles.first?.spaces.first?.id, "4")
     }
 
+    func testUnnamedSpacesUseNativeIDLabelAndPreserveCustomNames() throws {
+        let data = Data(#"{"profiles":[{"id":"p","name":"Profile"}],"spaces":[{"id":6,"name":"","profileId":"p"},{"id":8,"name":"Custom","profileId":"p"}]}"#.utf8)
+        let snapshot = try JSONDecoder().decode(NativeSnapshot.self, from: data).snapshot
+        XCTAssertEqual(snapshot.profiles[0].spaces.map(\.name), ["Space 6", "Custom"])
+    }
+
     func testReadsCommandResultWithDiagnosticsBeforeAndAfter() throws {
         let output = """
         Diagnostic with {braces}
